@@ -1,3 +1,5 @@
+import { isPointInSubmenuSafeArea } from './submenu-safe-area.js';
+
 ;(function () {
     const interactiveSelector = [
         'button',
@@ -39,6 +41,10 @@
         configuredFlowforgeBoardSelector,
     ].join(',');
 
+    // How long a sibling row crossed on the way into an open flyout waits
+    // before it takes over. Pausing on it, or leaving the safe area, switches.
+    const submenuIntentDelay = 300;
+
     const state = {
         activeIndex: -1,
         activePanel: null,
@@ -53,6 +59,10 @@
         target: null,
         trigger: null,
         submenuCloseTimer: null,
+        pendingHover: null,
+        pendingHoverTimer: null,
+        pointer: null,
+        safeAreaOrigin: null,
     };
 
     let listenersBound = false;
@@ -78,6 +88,7 @@
         document.addEventListener('contextmenu', handleContextMenu);
         document.addEventListener('click', handleTriggerClick, true);
         document.addEventListener('pointerover', rememberRow);
+        document.addEventListener('pointermove', handlePointerMove, { passive: true });
         document.addEventListener('focusin', rememberRow);
         document.addEventListener('click', handleDocumentClick);
         document.addEventListener('keydown', handleKeyDown);
@@ -237,6 +248,8 @@
     }
 
     function handleOpenMenuKeyDown(event) {
+        cancelPendingHover();
+
         if (event.key === 'Escape') {
             event.preventDefault();
 
@@ -706,10 +719,12 @@
                 triggerItem(entry);
             }
         });
-        button.addEventListener('pointerenter', () => {
-            // Close sibling flyouts when hovering a plain leaf in the same panel.
-            closeSubmenusDeeperThan(container);
-            paintActiveButton(button);
+        button.addEventListener('pointerenter', event => {
+            hoverRow(event, button, () => {
+                // Close sibling flyouts when hovering a plain leaf in the same panel.
+                closeSubmenusDeeperThan(owningPanel(button));
+                paintActiveButton(button);
+            });
         });
 
         container.appendChild(button);
@@ -734,12 +749,17 @@
         button.appendChild(chevron);
 
         button._submenuEntry = entry;
-        button._submenuParentPanel = container.closest('.fi-right-click-menu, .fi-right-click-submenu') || container;
+        button.addEventListener('pointerenter', event => {
+            hoverRow(event, button, () => {
+                clearSubmenuCloseTimer();
+                paintActiveButton(button);
+                openSubmenuFromButton(button, { focusFirst: false });
+            });
+        });
 
-        button.addEventListener('pointerenter', () => {
-            clearSubmenuCloseTimer();
-            paintActiveButton(button);
-            openSubmenuFromButton(button, { focusFirst: false });
+        // Apex of the safe area toward this row's flyout.
+        button.addEventListener('pointerleave', event => {
+            state.safeAreaOrigin = { x: event.clientX, y: event.clientY, button };
         });
 
         button.addEventListener('click', event => {
@@ -798,7 +818,9 @@
             return;
         }
 
-        const parentPanel = button._submenuParentPanel || state.menu;
+        // Resolved now, not at render time: a row inside a section is rendered
+        // before the section is attached to its panel.
+        const parentPanel = owningPanel(button);
 
         // Close any open flyouts that are not ancestors of this parent.
         closeSubmenusDeeperThan(parentPanel);
@@ -836,6 +858,10 @@
 
         flyout.addEventListener('pointerenter', () => {
             clearSubmenuCloseTimer();
+            cancelPendingHover();
+            // Arrived: a later trip back out toward the parent panel is not
+            // heading for this flyout.
+            state.safeAreaOrigin = null;
         });
 
         flyout.addEventListener('pointerleave', event => {
@@ -849,6 +875,98 @@
         if (focusFirst) {
             focusItem(0);
         }
+    }
+
+    /**
+     * Run a row's hover behaviour now, unless the pointer is crossing it on
+     * its way into the panel's open flyout: then hold it until the pointer
+     * pauses (`submenuIntentDelay`) or leaves the safe area.
+     */
+    function hoverRow(event, button, activate) {
+        cancelPendingHover();
+
+        state.pointer = { x: event.clientX, y: event.clientY };
+
+        const panel = owningPanel(button);
+        const flyout = openChildFlyout(panel);
+
+        if (flyout && flyout._submenuParentButton !== button && isPointerHeadingToFlyout(flyout)) {
+            // The parent row's pointerleave scheduled this flyout to close.
+            clearSubmenuCloseTimer();
+            state.pendingHover = { button, flyout, activate };
+            state.pendingHoverTimer = window.setTimeout(runPendingHover, submenuIntentDelay);
+
+            return;
+        }
+
+        activate();
+    }
+
+    function handlePointerMove(event) {
+        if (! state.open) {
+            return;
+        }
+
+        state.pointer = { x: event.clientX, y: event.clientY };
+
+        const pending = state.pendingHover;
+
+        if (! pending) {
+            return;
+        }
+
+        if (event.target instanceof Element && pending.flyout.contains(event.target)) {
+            cancelPendingHover();
+
+            return;
+        }
+
+        if (! isPointerHeadingToFlyout(pending.flyout)) {
+            runPendingHover();
+        }
+    }
+
+    function isPointerHeadingToFlyout(flyout) {
+        const origin = state.safeAreaOrigin;
+        const parentButton = flyout?._submenuParentButton;
+
+        if (! flyout?.isConnected || ! parentButton || origin?.button !== parentButton) {
+            return false;
+        }
+
+        return isPointInSubmenuSafeArea(
+            state.pointer,
+            origin,
+            flyout.getBoundingClientRect(),
+            parentButton.getBoundingClientRect(),
+        );
+    }
+
+    function runPendingHover() {
+        const pending = state.pendingHover;
+
+        cancelPendingHover();
+
+        if (pending && state.open && pending.button.isConnected) {
+            pending.activate();
+        }
+    }
+
+    function cancelPendingHover() {
+        if (state.pendingHoverTimer !== null) {
+            window.clearTimeout(state.pendingHoverTimer);
+        }
+
+        state.pendingHover = null;
+        state.pendingHoverTimer = null;
+    }
+
+    function owningPanel(button) {
+        return button.closest('.fi-right-click-menu, .fi-right-click-submenu') || state.menu;
+    }
+
+    function openChildFlyout(panel) {
+        return state.openSubmenus.find(flyout => flyout._submenuParentPanel === panel) || null;
     }
 
     function scheduleSubmenuClose(event, flyout) {
@@ -984,6 +1102,7 @@
 
     function closeAllSubmenus() {
         clearSubmenuCloseTimer();
+        cancelPendingHover();
         [...state.openSubmenus].forEach(destroyFlyout);
         state.openSubmenus = [];
         state.activePanel = state.menu;

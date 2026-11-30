@@ -206,7 +206,7 @@ use Leek\FilamentRightClick\Menu\ContextMenuSubmenu;
 ]);
 ```
 
-Keyboard: `ArrowRight` / `Enter` opens a submenu, `ArrowLeft` / `Escape` closes it, arrow keys move within the active panel. Pointer: hover or click the parent row to open the flyout; leaving parent + flyout closes it.
+Keyboard: `ArrowRight` / `Enter` opens a submenu, `ArrowLeft` / `Escape` closes it, arrow keys move within the active panel. Pointer: hover or click the parent row to open the flyout; leaving parent + flyout closes it. Moving diagonally from the parent row into its open flyout keeps it open while the pointer crosses sibling rows; pausing on a sibling for 300 ms, or heading away from the flyout, switches to that sibling.
 
 `ContextMenuSection` remains an **inline** labeled group (children render in the same panel). Prefer `ContextMenuSubmenu` when the option list should stay off the root menu until requested.
 
