@@ -48,6 +48,11 @@ class FakeTableComponent implements HasTable
         return 0;
     }
 
+    public function isTableRecordSelectableUsingQuery(Model $record): bool
+    {
+        return true;
+    }
+
     public function getTableFilterState(string $name): ?array
     {
         return null;
