@@ -70,7 +70,7 @@ it('registers wrapped actions as context-only table actions', function (): void 
     $payload = json_decode(base64_decode($attributes['data-filament-right-click-record-config']), associative: true);
 
     expect($table->hasAction('archive'))->toBeTrue();
-    expect($table->getRecordActions())->toBeEmpty();
+    expect(array_filter($table->getRecordActions(), fn ($action): bool => $action->isVisible()))->toBeEmpty();
     expect($attributes['class'])->toContain('fi-right-click-table');
     expect($attributes['data-filament-right-click-config'])->toBe($attributes['data-filament-right-click-record-config']);
     expect($attributes['data-filament-right-click-script-src'])->toContain('filament-right-click.js');
@@ -78,6 +78,30 @@ it('registers wrapped actions as context-only table actions', function (): void 
     expect($attributes['x-init']->toHtml())->toContain('FilamentRightClick');
     expect($payload['items'][0]['action'])->toBe('archive');
 });
+
+it('registers record menu actions as record actions that never render, so Filament mounts them on a record', function (): void {
+    FilamentRightClickPlugin::make()->register(Panel::make());
+
+    $table = Table::make(new FakeTableComponent)
+        ->columns([])
+        ->recordActions([$edit = Action::make('edit')])
+        ->contextMenuActions([
+            ContextMenuItem::for($edit),
+            ContextMenuItem::for(Action::make('archive')),
+            ContextMenuSubmenu::make([
+                ContextMenuItem::for(Action::make('moveUp')),
+            ])->label('Move'),
+        ]);
+
+    $rendered = array_filter($table->getRecordActions(), fn ($action): bool => $action->isVisible());
+
+    expect($table->getFlatRecordActions())
+        ->toHaveKeys(['edit', 'archive', 'moveUp'])
+        ->archive->toBe($table->getAction('archive'))
+        ->and(array_map(fn ($action): ?string => $action->getName(), $rendered))->toBe(['edit'])
+        ->and($table->getAction('archive')->isVisible())->toBeTrue()
+        ->and($edit->getGroup())->toBeNull();
+})->skip(fn (): bool => ! method_exists(Table::class, 'hasRenderRecordActions'), 'Filament before 5.12 renders every registered record action.');
 
 it('registers bulk actions as context-only table bulk actions', function (): void {
     FilamentRightClickPlugin::make()->register(Panel::make());
@@ -220,7 +244,7 @@ it('encodes nested submenus without a parent action and registers nested leaf ac
     expect($table->hasAction('setStatusDone'))->toBeTrue();
     expect($table->hasAction('setStatusBlocked'))->toBeTrue();
     expect($table->hasAction('assign'))->toBeTrue();
-    expect($table->getRecordActions())->toBeEmpty();
+    expect(array_filter($table->getRecordActions(), fn ($action): bool => $action->isVisible()))->toBeEmpty();
 
     // Parent submenu contributes no action of its own.
     expect(ContextMenuSubmenu::make([
