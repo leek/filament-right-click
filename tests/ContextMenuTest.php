@@ -101,7 +101,7 @@ it('registers record menu actions as record actions that never render, so Filame
         ->and(array_map(fn ($action): ?string => $action->getName(), $rendered))->toBe(['edit'])
         ->and($table->getAction('archive')->isVisible())->toBeTrue()
         ->and($edit->getGroup())->toBeNull();
-})->skip(fn (): bool => ! method_exists(Table::class, 'hasRenderRecordActions'), 'Filament before 5.12 renders every registered record action.');
+})->skip(fn (): bool => ! RegisterMacros::rendersOnlyVisibleRecordActions(), 'Filament before 5.12 renders every registered record action.');
 
 it('registers bulk actions as context-only table bulk actions', function (): void {
     FilamentRightClickPlugin::make()->register(Panel::make());

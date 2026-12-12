@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Leek\FilamentRightClick\Macros;
 
+use Composer\InstalledVersions;
 use Filament\Actions\Action;
 use Filament\Actions\BulkAction;
 use Filament\Support\Facades\FilamentAsset;
@@ -208,7 +209,7 @@ class RegisterMacros
      */
     public static function registerRecordEntries(Table $table, array $entries): void
     {
-        if (! method_exists($table, 'hasRenderRecordActions')) {
+        if (! static::rendersOnlyVisibleRecordActions()) {
             static::registerEntries($table, $entries);
 
             return;
@@ -224,6 +225,26 @@ class RegisterMacros
         if ($actions !== []) {
             $table->pushRecordActions(ContextMenuActionGroup::make($actions));
         }
+    }
+
+    /**
+     * Whether the table renders its actions column only when a row has a
+     * visible record action (Filament 5.12.0 and later), so a hidden group of
+     * record actions adds no empty column. Read from the installed version,
+     * not from Filament's internal methods, which may change in any release.
+     */
+    public static function rendersOnlyVisibleRecordActions(): bool
+    {
+        $version = InstalledVersions::isInstalled('filament/tables')
+            ? InstalledVersions::getVersion('filament/tables')
+            : null;
+
+        // A branch checkout without a version alias (dev-main) has no number to compare.
+        if (($version === null) || str_starts_with($version, 'dev-')) {
+            return method_exists(Table::class, 'hasRenderRecordActions');
+        }
+
+        return version_compare($version, '5.12.0', '>=');
     }
 
     /**
