@@ -74,6 +74,8 @@ public static function table(Table $table): Table
 
 The wrapped actions are registered as table actions, but they are not rendered in the normal row action column. On click, the package calls Filament's table action mounting path for the row record key.
 
+Since Filament 5.12.1 a table action only mounts on a record if it is one of the table's record actions, so the menu's actions are registered as record actions in a group that never renders. `recordActions()` replaces the table's record actions: call it before `contextMenuActions()`, not after.
+
 Bulk actions are registered as table bulk actions without rendering in the normal bulk action dropdown. When the right-clicked row is already selected, the bulk menu uses the current Filament selection, including select-all-across-pages state. When the right-clicked row is not selected, the single-record menu opens instead.
 
 ### Hiding entries per row

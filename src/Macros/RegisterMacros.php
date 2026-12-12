@@ -12,6 +12,7 @@ use Illuminate\Support\HtmlString;
 use InvalidArgumentException;
 use JsonException;
 use Leek\FilamentRightClick\Contracts\ContextMenuEntry;
+use Leek\FilamentRightClick\Menu\ContextMenuActionGroup;
 use Leek\FilamentRightClick\Menu\ContextMenuItem;
 use WeakMap;
 
@@ -42,7 +43,7 @@ class RegisterMacros
             /** @var Table $this */
             $entries = RegisterMacros::normalizeRecordEntries($entries);
 
-            RegisterMacros::registerEntries($this, $entries);
+            RegisterMacros::registerRecordEntries($this, $entries);
 
             return RegisterMacros::applyContextMenuAttributes($this, [
                 'data-filament-right-click-config' => RegisterMacros::encodeConfig($entries),
@@ -194,6 +195,35 @@ class RegisterMacros
                 $this->cacheAction($action);
             }
         })->call($table, static::getActions($entries));
+    }
+
+    /**
+     * Filament 5.12.1 mounts a table action on a record only if it is one of
+     * the table's record actions (GHSA-qvqf-qc49-v7f8), so the menu's actions
+     * are registered as such, in a group that never renders. Older versions
+     * render the actions column for any registered record action, so there
+     * they stay plain table actions.
+     *
+     * @param  array<ContextMenuEntry>  $entries
+     */
+    public static function registerRecordEntries(Table $table, array $entries): void
+    {
+        if (! method_exists($table, 'hasRenderRecordActions')) {
+            static::registerEntries($table, $entries);
+
+            return;
+        }
+
+        // An entry may wrap an action the table already renders in its rows:
+        // that one is a record action as it is, and stays out of the group.
+        $actions = array_values(array_filter(
+            static::getActions($entries),
+            fn (Action $action): bool => ! in_array($action, $table->getFlatRecordActions(), strict: true),
+        ));
+
+        if ($actions !== []) {
+            $table->pushRecordActions(ContextMenuActionGroup::make($actions));
+        }
     }
 
     /**
